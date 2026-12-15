@@ -1,0 +1,255 @@
+# BizTrack secret-guard: shared gitleaks configuration
+# Owner: BZ Tracking Solution (Pty) Ltd. Change only through the coordinating
+# (BizTrack dotnet / Privacy) session; every allowlist entry must be explained.
+#
+# Used by: local pre-commit / pre-push hooks, the CI workflow, baseline scans.
+# Tested with gitleaks v8.30.1. All custom rule ids start with "bt-".
+#
+# The hooks and CI run with --ignore-gitleaks-allow, so inline
+# "gitleaks:allow" comments do NOT silence a finding, and they use a central
+# .gitleaksignore (not one inside the repo). False positives are fixed here,
+# in a reviewed change, not by individual developers.
+
+title = "BizTrack secret-guard"
+minVersion = "v8.25.0"
+
+[extend]
+# Keep all ~220 upstream rules (AWS, GitHub, Slack, Stripe, Twilio, private
+# keys, generic-api-key, ...). Our rules below add BizTrack-specific shapes.
+useDefault = true
+
+# ---------------------------------------------------------------------------
+# Messaging / e-mail
+# ---------------------------------------------------------------------------
+
+[[rules]]
+id = "bt-sendgrid-api-key"
+description = "SendGrid API key (SG.<id>.<secret>), any length variant"
+regex = '''\b(SG\.[A-Za-z0-9_-]{16,32}\.[A-Za-z0-9_-]{30,64})\b'''
+keywords = ["sg."]
+
+[[rules]]
+id = "bt-meta-graph-token"
+description = "Meta / Facebook / WhatsApp Cloud API (Graph) access token (EAA...)"
+regex = '''\b(EAA[A-Za-z0-9]{80,})\b'''
+entropy = 3.5
+keywords = ["eaa"]
+
+[[rules]]
+id = "bt-whatsapp-provider-token"
+description = "WhatChimp / Wassenger / WhatsApp provider token assigned near the provider name"
+regex = '''(?i)(?:whatchimp|wassenger|whatsapp)[\s\S]{0,300}?["']?(?:api[_-]?token|access[_-]?token|api[_-]?key|token|bearer)["']?\s*(?:[:=]|=>)\s*["']([A-Za-z0-9_\-.|=+/]{20,})["']'''
+entropy = 3.0
+keywords = ["whatchimp", "wassenger", "whatsapp"]
+
+[[rules]]
+id = "bt-twilio-auth-token"
+description = "Twilio auth token assigned to an AuthToken-style key"
+regex = '''(?i)["']?(?:twilio[_-]?)?auth[_-]?token["']?\s*(?:[:=]|=>)\s*["']?([a-f0-9]{32})\b'''
+keywords = ["authtoken", "auth_token", "auth-token"]
+
+# ---------------------------------------------------------------------------
+# AI / Google / maps
+# ---------------------------------------------------------------------------
+
+[[rules]]
+id = "bt-anthropic-key"
+description = "Anthropic API / admin / OAuth key (sk-ant-...)"
+regex = '''\b(sk-ant-[a-z]{2,6}\d{2}-[A-Za-z0-9_\-]{32,})'''
+keywords = ["sk-ant-"]
+
+[[rules]]
+id = "bt-openai-key"
+description = "OpenAI project / service-account / admin key (sk-proj-, sk-svcacct-, sk-admin-)"
+regex = '''\b(sk-(?:proj|svcacct|admin)-[A-Za-z0-9_\-]{40,})'''
+keywords = ["sk-proj-", "sk-svcacct-", "sk-admin-"]
+
+[[rules]]
+id = "bt-google-api-key"
+description = "Google API key (AIza...), incl. Maps / Firebase keys. Browser keys must be referrer-restricted and still belong in config, not git."
+regex = '''\b(AIza[0-9A-Za-z_\-]{35})\b'''
+entropy = 3.0
+keywords = ["aiza"]
+
+[[rules]]
+id = "bt-google-service-account"
+description = "Google service-account JSON (private_key_id next to a private key)"
+regex = '''"private_key_id"\s*:\s*"([a-f0-9]{40})"'''
+keywords = ["private_key_id"]
+
+[[rules]]
+id = "bt-mapbox-secret-token"
+description = "Mapbox secret token (sk.eyJ...)"
+regex = '''\b(sk\.eyJ[A-Za-z0-9_\-]{20,}\.[A-Za-z0-9_\-]{20,})'''
+keywords = ["sk.eyj"]
+
+# ---------------------------------------------------------------------------
+# Cloud / storage / backups
+# ---------------------------------------------------------------------------
+
+[[rules]]
+id = "bt-s3-secret-key"
+description = "S3-compatible secret access key (AWS, Hetzner Object Storage, R2, MinIO, restic)"
+regex = '''(?i)["']?(?:aws_secret_access_key|secret_?access_?key|s3[_-]?secret(?:[_-]?key)?|secretkey|aws[_-]?secret)["']?\s*(?:[:=]|=>)\s*["']?([A-Za-z0-9/+=]{40})(?:["'\s,;]|$)'''
+keywords = ["secret_access_key", "secretaccesskey", "secret-access-key", "s3_secret", "s3secret", "s3-secret", "secretkey", "aws_secret", "aws-secret", "awssecret"]
+
+[[rules]]
+id = "bt-s3-access-key-id"
+description = "S3-compatible access key id (20 upper-case chars) assigned to an access-key setting (Hetzner, R2, MinIO)"
+regex = '''(?i)["']?(?:aws_access_key_id|access_?key_?id|s3[_-]?access[_-]?key|accesskey)["']?\s*(?:[:=]|=>)\s*["']?([A-Z0-9]{20})(?:["'\s,;]|$)'''
+keywords = ["access_key_id", "accesskeyid", "access-key-id", "s3_access", "s3access", "s3-access", "accesskey", "aws_access"]
+
+[[rules]]
+id = "bt-hetzner-cloud-token"
+description = "Hetzner Cloud / DNS API token (64 chars) near 'hcloud' or 'hetzner'"
+regex = '''(?i)(?:hcloud|hetzner)[\w.\-]{0,30}["']?\s*(?:[:=]|=>)\s*["']?([A-Za-z0-9]{64})\b'''
+keywords = ["hcloud", "hetzner"]
+
+[[rules]]
+id = "bt-restic-password"
+description = "restic repository password (offsite backups)"
+regex = '''(?i)RESTIC_PASSWORD\s*[:=]\s*["']?([^\s"'$]{6,})'''
+keywords = ["restic_password"]
+
+# ---------------------------------------------------------------------------
+# .NET / PHP application secrets
+# ---------------------------------------------------------------------------
+
+[[rules]]
+id = "bt-appsettings-secret"
+description = "Secret / signing key / token / API key with a 32+ char value in appsettings*.json (JWT secrets etc.)"
+path = '''(?i)(?:^|/)appsettings[^/]*\.json$'''
+regex = '''(?i)"\w*(?:secret|signingkey|jwtkey|privatekey|apikey|api_key|apitoken|accesstoken|token|clientsecret)\w*"\s*:\s*"([^"\s]{32,})"'''
+keywords = ["secret", "key", "token"]
+[[rules.allowlists]]
+description = "URLs and paths (TokenEndpoint, ResetTokenPath) are settings, not secrets"
+regexTarget = "secret"
+regexes = ['''^(?:https?://|/)''']
+
+[[rules]]
+id = "bt-config-password-value"
+description = "Password value in appsettings*.json / web.config / *.config / .xml settings (key must END in password/pwd, so SetPasswordPath or PasswordMinLength do not count)"
+path = '''(?i)(?:^|/)(?:appsettings[^/]*\.json|[^/]*\.config|[^/]*settings[^/]*\.xml|[^/]*\.pubxml)$'''
+regex = '''(?i)(?:"\w*(?:password|passwd|pwd)"\s*:\s*"([^"\s]{4,})"|(?:key|name)="\w*(?:password|passwd|pwd)"\s+value="([^"\s]{4,})")'''
+keywords = ["password", "passwd", "pwd"]
+
+[[rules]]
+id = "bt-sql-connection-string-password"
+description = "Connection string with a real Password=/Pwd= (server or database named first)"
+regex = '''(?i)(?:server|data source|addr|address|network address|host|initial catalog|database|user id|uid)\s*=[^\n"'<>]{0,300}?;\s*(?:password|pwd)\s*=\s*([^;"'\s<>]{3,})'''
+keywords = ["password", "pwd"]
+
+[[rules]]
+id = "bt-sql-connection-string-password-first"
+description = "Connection string with a real Password=/Pwd= written before the server/database part"
+regex = '''(?i)\b(?:password|pwd)\s*=\s*([^;"'\s<>]{3,})\s*;[^\n"'<>]{0,300}?(?:server|data source|initial catalog|database|user id|uid)\s*='''
+keywords = ["password", "pwd"]
+
+[[rules]]
+id = "bt-url-embedded-credentials"
+description = "Credentials embedded in a URL (ftp, sftp, database, redis, amqp, http basic-auth)"
+regex = '''(?i)\b(?:s?ftps?|https?|mssql|sqlserver|mysql|mariadb|postgres(?:ql)?|mongodb(?:\+srv)?|redis|rediss|amqps?|smtp)://[^/\s:@"'<>]{1,64}:([^@/\s"'<>]{3,})@[\w.\-]+'''
+keywords = ["://"]
+
+[[rules]]
+id = "bt-laravel-app-key"
+description = "Laravel / PHP APP_KEY (base64:...)"
+regex = '''(?i)APP_KEY\s*[:=]\s*["']?(base64:[A-Za-z0-9+/]{32,}={0,2})'''
+keywords = ["app_key"]
+
+[[rules]]
+id = "bt-php-db-password"
+description = "PHP / .env database or mail password assignment (DB_PASSWORD=, MAIL_PASSWORD=, 'password' => '...')"
+regex = '''(?i)(?:\b(?:DB|MYSQL|MSSQL|SQLSRV|MAIL|SMTP|REDIS|FTP|SFTP)_PASS(?:WORD)?\s*=\s*["']?([^\s"'$]{4,})|["']password["']\s*=>\s*["']([^"'$\s]{4,})["'])'''
+keywords = ["_pass", "password"]
+[[rules.allowlists]]
+description = "Laravel validation rules such as 'password' => 'required|min:8|confirmed' are not passwords"
+regexTarget = "secret"
+regexes = ['''(?i)^(?:required|nullable|sometimes|confirmed|string|min:\d+|max:\d+|bail)(?:\|[\w:,]+)*$''']
+[[rules.allowlists]]
+description = "Laravel translation files (resources/lang) hold the WORD password in other languages, not passwords. Only this rule is skipped there; all other rules still scan them."
+paths = ['''(?:^|/)(?:resources/)?lang/[\w\-]+/[^/]+\.php$''']
+
+# ---------------------------------------------------------------------------
+# Files that should never be committed (path-only rules)
+# ---------------------------------------------------------------------------
+
+[[rules]]
+id = "bt-dotenv-file"
+description = ".env file committed (use .env.example with placeholders instead)"
+path = '''(?i)(?:(?:^|/)\.env(?:\.[\w\-]+)*|(?:^|/)[\w\-]+\.env)$'''
+[[rules.allowlists]]
+description = "Template env files with placeholder values are meant to be committed"
+paths = ['''(?i)(?:^|/)\.env\.(?:example|sample|template|dist|defaults)$''']
+
+[[rules]]
+id = "bt-keystore-file"
+description = "Keystore / certificate-with-key file committed (.jks, .keystore, .p12, .pfx, .ppk)"
+path = '''(?i)\.(?:jks|keystore|p12|pfx|ppk)$'''
+
+[[rules]]
+id = "bt-private-key-file"
+description = "Private key file committed (id_rsa, id_ed25519, *.key, *-key.pem)"
+path = '''(?i)(?:^|/)(?:id_(?:rsa|dsa|ecdsa|ed25519)|[^/]*\.key|[^/]*[-_.]key\.pem|[^/]*private[^/]*\.pem)$'''
+
+[[rules]]
+id = "bt-ftp-client-credentials-file"
+description = "FileZilla / WinSCP / editor SFTP credential file committed"
+path = '''(?i)(?:^|/)(?:sitemanager\.xml|recentservers\.xml|filezilla\.xml|winscp\.ini|sftp-config\.json|\.ftpconfig|ftp\.json|\.vscode/sftp\.json|[^/]*\.publishsettings)$'''
+
+# ---------------------------------------------------------------------------
+# Content rules for keys and keystore passwords
+# ---------------------------------------------------------------------------
+
+[[rules]]
+id = "bt-putty-private-key"
+description = "PuTTY private key content"
+regex = '''PuTTY-User-Key-File-\d+:\s*\S+'''
+keywords = ["putty-user-key-file"]
+
+[[rules]]
+id = "bt-keystore-password"
+description = "Android / Java keystore password (storePassword, keyPassword, *_KEYSTORE_PASSWORD)"
+regex = '''(?i)\b(?:store_?password|key_?password|keystore[_.\-]?pass(?:word)?|\w*_STORE_PASSWORD|\w*_KEY_PASSWORD)\b["']?(?:\s*(?:[:=]|=>)\s*["']?|\s+["'])([^\s"'$(){}\[\]]{4,})(?:["'\s,;]|$)'''
+keywords = ["storepassword", "store_password", "keypassword", "key_password", "keystore"]
+
+[[rules]]
+id = "bt-filezilla-password"
+description = "FileZilla saved password (<Pass encoding=\"base64\">...)"
+regex = '''(?i)<Pass(?:\s+encoding="base64")?>([^<]{3,})</Pass>'''
+keywords = ["<pass"]
+
+# ---------------------------------------------------------------------------
+# Allowlists. Keep them NARROW. Each one says why it exists.
+# ---------------------------------------------------------------------------
+
+[[allowlists]]
+description = """
+A1 placeholder values (any path). The 'secret' captured is plainly not a
+secret: angle-bracket placeholders (<your-key>), CHANGE_ME / REPLACE_ME,
+runs of x / * / dots, or the word itself. Upstream already ignores ${VAR},
+$VAR, %VAR% and {{ var }}. A real key never looks like these.
+"""
+regexTarget = "secret"
+regexes = [
+  '''^<[^<>]{1,80}>$''',
+  '''(?i)^(?:change[-_ ]?me|replace[-_ ]?me|replace[-_ ]?with[-_ \w]*|your[-_ ][\w\- ]*|placeholder|redacted|todo|tbd|none|null|empty|secret|password|passwd|\*+|x{3,}|\.{3,}|#{3,})$''',
+  '''(?i)^(?:x{4,}|\*{4,})[\w\-]*$''',
+  '''^\$\(?[A-Za-z_][\w.]*\)?$''',
+  '''^\{[A-Za-z_][\w.]*\}$''',
+  '''^(?:process\.env\.|(?:get)?env\(|System\.getenv\(|Environment\.GetEnvironmentVariable\()''',
+]
+
+[[allowlists]]
+description = """
+A2 test fixtures: the captured value itself must carry an explicit dummy
+marker (dummy, fake, not-a-real, do-not-use, placeholder, 00000000). So a test
+may use 'sk-proj-dummy0123...' or 'SG.fake...'. Deliberately NOT path-based:
+gitleaks 8.30 skips whole files for a global allowlist path even with
+condition = "AND" (tested), which would hide a REAL key pasted into tests/.
+A real key copied into a test folder is therefore still caught.
+"""
+regexTarget = "secret"
+regexes = [
+  '''(?i)(?:dummy|fake|not[-_]?a[-_]?real|do[-_]?not[-_]?use|placeholder|0{8,})''',
+]
